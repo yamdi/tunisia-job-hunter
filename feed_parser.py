@@ -1,13 +1,14 @@
 """
 feed_parser.py
 Sources:
-  - Keejob (official llms-full.txt feed, sorted newest-first by offer ID)
+  - Keejob (official llms-full.txt feed, feed order = newest first)
   - Farojob (HTML listing pages)
-  - EmploiTunisie.com (Selenium headless, /recherche-jobs-tunisie/)
+  - EmploiTunisie.com (Selenium headless, div.card.card-job)
   - Offre-emploi.tn (HTML listing pages)
 """
 
 import re
+import time
 import requests
 from itertools import zip_longest
 from urllib.parse import urljoin
@@ -20,14 +21,8 @@ HEADERS = {
 KEEJOB_FEED = "https://www.keejob.com/llms-full.txt"
 
 
-def _keejob_id(url: str) -> int:
-    """Extract the numeric offer ID from a Keejob URL (higher = newer)."""
-    m = re.search(r"/offres-emploi/(\d+)", url)
-    return int(m.group(1)) if m else 0
-
-
 # ---------------------------------------------------------------------------
-# Keejob — official llms-full.txt feed
+# Keejob — official llms-full.txt feed (no sorting; feed is newest-first)
 # ---------------------------------------------------------------------------
 def fetch_keejob():
     jobs = []
@@ -68,10 +63,7 @@ def fetch_keejob():
             "snippet": meta,
         })
 
-    # Sort newest-first by numeric offer ID
-    jobs.sort(key=lambda j: _keejob_id(j["url"]), reverse=True)
-
-    print(f"[keejob] parsed {len(jobs)} jobs (sorted newest-first)")
+    print(f"[keejob] parsed {len(jobs)} jobs")
     return jobs
 
 
@@ -139,13 +131,12 @@ def fetch_farojob(max_pages: int = 3):
 
 # ---------------------------------------------------------------------------
 # EmploiTunisie.com — Selenium headless
+# Selector confirmed: div.card.card-job
+# Needs ~8s load + scroll before cards appear
 # ---------------------------------------------------------------------------
 def fetch_emploitunisie(max_pages: int = 2):
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
-    from selenium.webdriver.common.by import By
-    from selenium.webdriver.support.ui import WebDriverWait
-    from selenium.webdriver.support import expected_conditions as EC
 
     BASE = "https://www.emploitunisie.com"
     LISTING = f"{BASE}/recherche-jobs-tunisie/"
@@ -159,6 +150,7 @@ def fetch_emploitunisie(max_pages: int = 2):
         options.add_argument("--disable-dev-shm-usage")
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1920,1080")
+        options.add_argument("--disable-blink-features=AutomationControlled")
         options.add_argument(
             "user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -166,38 +158,46 @@ def fetch_emploitunisie(max_pages: int = 2):
 
         driver = webdriver.Chrome(options=options)
 
-        for page in range(1, max_pages + 1):
-            url = LISTING if page == 1 else f"{LISTING}?page={page}"
+        for page in range(0, max_pages):
+            url = LISTING + (f"?page={page}" if page > 0 else "")
             print(f"[emploitunisie] loading page {page}: {url}")
             driver.get(url)
 
-            try:
-                WebDriverWait(driver, 25).until(
-                    EC.presence_of_element_located((By.CSS_SELECTOR, "div.card-job"))
-                )
-            except Exception:
-                print(f"[emploitunisie] no cards on page {page} — stopping")
-                break
+            # Wait for JS + lazy content
+            time.sleep(8)
+            driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
+            time.sleep(2)
 
             soup = BeautifulSoup(driver.page_source, "html.parser")
-            cards = soup.select("div.card-job")
+            cards = soup.select("div.card.card-job")
+
             if not cards:
                 print(f"[emploitunisie] no cards on page {page} — stopping")
                 break
 
             for card in cards:
                 try:
-                    title_tag = card.select_one("h3 a")
-                    if not title_tag:
+                    title_el = card.select_one("h3, h2")
+                    if not title_el or not title_el.get_text(strip=True):
                         continue
 
-                    title = title_tag.get_text(strip=True)
-                    href = (card.get("data-href") or title_tag.get("href") or "").strip()
+                    raw_title = title_el.get_text(strip=True)
+                    # Often "Title - Location"
+                    if " - " in raw_title:
+                        title, loc_from_title = raw_title.rsplit(" - ", 1)
+                        title = title.strip()
+                        loc_from_title = loc_from_title.strip()
+                    else:
+                        title = raw_title
+                        loc_from_title = ""
+
+                    link_el = card.select_one("a[href]")
+                    href = (card.get("data-href") or (link_el.get("href") if link_el else "") or "").strip()
                     if not title or not href:
                         continue
 
-                    comp_tag = card.select_one(".card-job-company")
-                    company = comp_tag.get_text(strip=True) if comp_tag else ""
+                    comp_el = card.select_one("a.card-job-company, .company-name")
+                    company = comp_el.get_text(strip=True) if comp_el else ""
 
                     city = ""
                     for li in card.select("ul li"):
@@ -210,10 +210,16 @@ def fetch_emploitunisie(max_pages: int = 2):
                             )
                             break
 
+                    if not city and loc_from_title:
+                        city = loc_from_title
+
                     date_tag = card.select_one("time")
                     date = ""
                     if date_tag:
                         date = date_tag.get("datetime") or date_tag.get_text(strip=True)
+
+                    desc_el = card.select_one(".card-job-description")
+                    snippet = desc_el.get_text(separator=" ", strip=True)[:300] if desc_el else ""
 
                     jobs.append({
                         "source": "emploitunisie",
@@ -224,7 +230,7 @@ def fetch_emploitunisie(max_pages: int = 2):
                         "date": date,
                         "work_mode": "",
                         "url": urljoin(BASE, href),
-                        "snippet": f"{company} · {city}".strip(" ·"),
+                        "snippet": snippet or f"{company} · {city}".strip(" ·"),
                     })
                 except Exception as e:
                     print(f"[emploitunisie] parse error: {e}")
@@ -306,11 +312,6 @@ def fetch_offre_emploi(max_pages: int = 3):
 # Aggregate all sources with round-robin interleaving
 # ---------------------------------------------------------------------------
 def fetch_all():
-    """
-    Fetch all sources and interleave them so the newest job from each site
-    is checked first — preventing Keejob's large backlog from starving
-    Farojob, EmploiTunisie, and Offre-emploi.
-    """
     groups = [
         fetch_keejob(),
         fetch_farojob(),
