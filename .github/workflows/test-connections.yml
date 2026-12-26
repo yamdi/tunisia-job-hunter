@@ -1,0 +1,41 @@
+name: Test Telegram & Gemini
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Test Telegram notifier
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python notifier.py
+
+      - name: Test Gemini CV matcher
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python - <<'EOF'
+          import os
+          from cv_matcher import score_job
+          cv = open("cv.txt", encoding="utf-8").read()
+          score, reason = score_job(
+              cv,
+              "Data Analyst / Power BI",
+              "Poste à Tunis. Analyse de données, Power BI, SQL, Google Analytics. CDI."
+          )
+          print("Gemini score:", score)
+          print("Reason:", reason)
+          assert score is not None, "Gemini test failed!"
+          EOF
