@@ -1,17 +1,17 @@
 """
 feed_parser.py
-Sources:
-  - Keejob (official llms-full.txt feed, feed order = newest first)
+Sources that work from GitHub Actions:
+  - Keejob (official llms-full.txt feed, newest-first)
   - Farojob (HTML listing pages)
-  - EmploiTunisie.com (Selenium headless, div.card.card-job)
   - Offre-emploi.tn (HTML listing pages)
+
+EmploiTunisie and Tanitjobs are intentionally excluded:
+they block GitHub Actions IPs (403 / challenge page).
 """
 
 import re
-import time
 import requests
 from itertools import zip_longest
-from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 HEADERS = {
@@ -22,7 +22,7 @@ KEEJOB_FEED = "https://www.keejob.com/llms-full.txt"
 
 
 # ---------------------------------------------------------------------------
-# Keejob — official llms-full.txt feed (no sorting; feed is newest-first)
+# Keejob — official llms-full.txt feed (already newest-first)
 # ---------------------------------------------------------------------------
 def fetch_keejob():
     jobs = []
@@ -130,125 +130,6 @@ def fetch_farojob(max_pages: int = 3):
 
 
 # ---------------------------------------------------------------------------
-# EmploiTunisie.com — Selenium headless
-# Selector confirmed: div.card.card-job
-# Needs ~8s load + scroll before cards appear
-# ---------------------------------------------------------------------------
-def fetch_emploitunisie(max_pages: int = 2):
-    from selenium import webdriver
-    from selenium.webdriver.chrome.options import Options
-
-    BASE = "https://www.emploitunisie.com"
-    LISTING = f"{BASE}/recherche-jobs-tunisie/"
-    jobs = []
-    driver = None
-
-    try:
-        options = Options()
-        options.add_argument("--headless=new")
-        options.add_argument("--no-sandbox")
-        options.add_argument("--disable-dev-shm-usage")
-        options.add_argument("--disable-gpu")
-        options.add_argument("--window-size=1920,1080")
-        options.add_argument("--disable-blink-features=AutomationControlled")
-        options.add_argument(
-            "user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-        )
-
-        driver = webdriver.Chrome(options=options)
-
-        for page in range(0, max_pages):
-            url = LISTING + (f"?page={page}" if page > 0 else "")
-            print(f"[emploitunisie] loading page {page}: {url}")
-            driver.get(url)
-
-            # Wait for JS + lazy content
-            time.sleep(8)
-            driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
-            time.sleep(2)
-
-            soup = BeautifulSoup(driver.page_source, "html.parser")
-            cards = soup.select("div.card.card-job")
-
-            if not cards:
-                print(f"[emploitunisie] no cards on page {page} — stopping")
-                break
-
-            for card in cards:
-                try:
-                    title_el = card.select_one("h3, h2")
-                    if not title_el or not title_el.get_text(strip=True):
-                        continue
-
-                    raw_title = title_el.get_text(strip=True)
-                    # Often "Title - Location"
-                    if " - " in raw_title:
-                        title, loc_from_title = raw_title.rsplit(" - ", 1)
-                        title = title.strip()
-                        loc_from_title = loc_from_title.strip()
-                    else:
-                        title = raw_title
-                        loc_from_title = ""
-
-                    link_el = card.select_one("a[href]")
-                    href = (card.get("data-href") or (link_el.get("href") if link_el else "") or "").strip()
-                    if not title or not href:
-                        continue
-
-                    comp_el = card.select_one("a.card-job-company, .company-name")
-                    company = comp_el.get_text(strip=True) if comp_el else ""
-
-                    city = ""
-                    for li in card.select("ul li"):
-                        txt = li.get_text(" ", strip=True)
-                        if "Région" in txt:
-                            city = (
-                                txt.replace("Région de :", "")
-                                .replace("Région", "")
-                                .strip(" :")
-                            )
-                            break
-
-                    if not city and loc_from_title:
-                        city = loc_from_title
-
-                    date_tag = card.select_one("time")
-                    date = ""
-                    if date_tag:
-                        date = date_tag.get("datetime") or date_tag.get_text(strip=True)
-
-                    desc_el = card.select_one(".card-job-description")
-                    snippet = desc_el.get_text(separator=" ", strip=True)[:300] if desc_el else ""
-
-                    jobs.append({
-                        "source": "emploitunisie",
-                        "title": title,
-                        "company": company,
-                        "city": city,
-                        "contract": "",
-                        "date": date,
-                        "work_mode": "",
-                        "url": urljoin(BASE, href),
-                        "snippet": snippet or f"{company} · {city}".strip(" ·"),
-                    })
-                except Exception as e:
-                    print(f"[emploitunisie] parse error: {e}")
-                    continue
-
-            print(f"[emploitunisie] page {page} parsed {len(cards)} cards")
-
-    except Exception as e:
-        print(f"[emploitunisie] selenium failed: {e}")
-    finally:
-        if driver:
-            driver.quit()
-
-    print(f"[emploitunisie] parsed {len(jobs)} jobs")
-    return jobs
-
-
-# ---------------------------------------------------------------------------
 # Offre-emploi.tn — HTML listing pages
 # ---------------------------------------------------------------------------
 def fetch_offre_emploi(max_pages: int = 3):
@@ -309,13 +190,12 @@ def fetch_offre_emploi(max_pages: int = 3):
 
 
 # ---------------------------------------------------------------------------
-# Aggregate all sources with round-robin interleaving
+# Aggregate all working sources with round-robin interleaving
 # ---------------------------------------------------------------------------
 def fetch_all():
     groups = [
         fetch_keejob(),
         fetch_farojob(),
-        fetch_emploitunisie(),
         fetch_offre_emploi(),
     ]
 
