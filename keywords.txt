@@ -1,0 +1,90 @@
+# ============================================
+# Marketing Digital & Communication
+# ============================================
+marketing digital
+seo
+référencement
+google ads
+meta ads
+facebook ads
+community management
+community manager
+content marketing
+stratégie de contenu
+email marketing
+social media
+réseaux sociaux
+étude de marché
+veille concurrentielle
+communication digitale
+chargé de communication
+chargé de marketing
+assistant marketing
+growth marketing
+
+# ============================================
+# Data / Business Intelligence
+# ============================================
+data analyst
+analyste de données
+business intelligence
+power bi
+tableau de bord
+reporting
+sql
+google analytics
+spss
+smartpls
+analyse de données
+business analyst
+data analysis
+market research
+
+# ============================================
+# Web Development
+# ============================================
+full stack
+développeur web
+web developer
+front-end
+frontend
+back-end
+backend
+react
+react native
+node.js
+asp.net
+javascript
+typescript
+rest api
+firebase
+sql server
+développeur full stack
+
+# ============================================
+# Payment / Back Office Operations
+# ============================================
+back office
+paiement en ligne
+payment operations
+opérations de paiement
+monétique
+traitement des opérations
+
+# ============================================
+# Support / IT
+# ============================================
+support technique
+support informatique
+it support
+application support
+helpdesk
+odoo
+technicien support
+technicien informatique
+
+# ============================================
+# Broad terms
+# ============================================
+marketing
+digital
