@@ -2,8 +2,10 @@ name: Tunisia Job Hunter
 
 on:
   schedule:
-    # Every 15 min, 08:00–18:59 Tunisia time (UTC+1 => 07:00–17:59 UTC)
-    - cron: '*/15 7-17 * * *'
+    # 08:00–13:45 Tunisia time (UTC+1) = 07:00–12:45 UTC
+    - cron: '*/15 7-12 * * *'
+    # 14:00 Tunisia = 13:00 UTC (last run of the day)
+    - cron: '0 13 * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,8 +34,6 @@ jobs:
 
       - name: Run job pipeline
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python run_pipeline.py
