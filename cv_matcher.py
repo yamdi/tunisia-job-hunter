@@ -29,14 +29,12 @@ def fetch_job_details(url: str, fallback: str = "", max_chars: int = 3500) -> st
     if not url:
         return fallback
 
-    # Only fetch markdown/text detail pages provided by the feeds (avoids heavy HTML pages)
     if url.lower().endswith((".md", ".txt")):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=20)
+            r = requests.get(url, headers=HEADERS, timeout=10)  # shortened
             r.raise_for_status()
             text = r.text.strip()
             if text:
-                # Basic markdown cleanup
                 text = re.sub(r"!\[.*?\]\(.*?\)", "", text)
                 text = re.sub(r"\[(.*?)\]\(.*?\)", r"\1", text)
                 text = re.sub(r"[#*_`>]+", " ", text)
@@ -92,7 +90,7 @@ JOB DETAILS:
             f"{GEMINI_URL}?key={GEMINI_API_KEY}",
             json=payload,
             headers={"Content-Type": "application/json"},
-            timeout=60,
+            timeout=30,  # shortened
         )
         r.raise_for_status()
         data = r.json()
@@ -107,7 +105,6 @@ JOB DETAILS:
 
 
 if __name__ == "__main__":
-    # Quick local test (requires GEMINI_API_KEY env var and cv.txt)
     if os.path.exists("cv.txt") and GEMINI_API_KEY:
         cv = open("cv.txt", encoding="utf-8").read()
         s, why = score_job(
